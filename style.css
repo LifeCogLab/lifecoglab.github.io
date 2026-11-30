@@ -643,6 +643,12 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 }
 .entry-resize-top { top: 0; bottom: auto; }
 
+/* Touchscreens don't drag blocks (a tap opens them), so the page scrolls over them and there are no edges to grab. */
+@media (pointer: coarse) {
+  .draggable { touch-action: auto; }
+  .entry-resize { display: none; }
+}
+
 .entry.ghost {
   border: 1px dashed var(--member);
   background: repeating-linear-gradient(135deg, var(--surface), var(--surface) 6px, color-mix(in srgb, var(--member) 10%, white) 6px, color-mix(in srgb, var(--member) 10%, white) 12px);

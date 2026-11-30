@@ -1005,7 +1005,8 @@ function makeClickable(node, onOpen) {
 }
 
 // A click opens the details. Dragging moves the block, and dragging its top or bottom edge changes when it starts or ends.
-// Without `resizable`, a draggable block can only be moved, not made longer or shorter.
+// Without `resizable`, a draggable block can only be moved, not made longer or shorter. On a touchscreen nothing drags,
+// so a slip of the finger can't change a time: a tap opens the details, where times are changed by hand.
 function makeInteractive(node, { start, end, draggable, resizable = true, onOpen, onCommit }) {
   node.classList.add("clickable");
   node.tabIndex = 0;
@@ -1034,12 +1035,12 @@ function makeInteractive(node, { start, end, draggable, resizable = true, onOpen
     let newStart = startMinutes;
     let newEnd = endMinutes;
     let moved = false;
-    if (draggable) node.setPointerCapture(event.pointerId);
+    const drags = draggable && event.pointerType !== "touch";
+    if (drags) node.setPointerCapture(event.pointerId);
 
     const onMove = (moveEvent) => {
-      if (!draggable) return;
       if (Math.abs(moveEvent.clientY - originY) > 4) moved = true;
-      if (!moved) return;
+      if (!drags || !moved) return;
       const delta = snapMinutes(pixelsToMinutes(moveEvent.clientY - originY));
       if (edge === "start") {
         newStart = Math.max(lowest, Math.min(endMinutes - SNAP_MINUTES, startMinutes + delta));
@@ -1062,6 +1063,8 @@ function makeInteractive(node, { start, end, draggable, resizable = true, onOpen
         renderWeek();
       } else if (!moved) {
         onOpen();
+      } else if (!drags) {
+        return;
       } else if (newStart !== startMinutes || newEnd !== endMinutes) {
         onCommit(minutesToTime(newStart), minutesToTime(newEnd));
       } else {
