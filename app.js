@@ -2059,7 +2059,8 @@ function openStaffingDialog(iso, appointment) {
   const render = () => {
     const body = [
       el("p", "muted", `${formatIsoWithDay(iso)} · Visit ${visitTimesText(appointment)} · ${partsText(appointment)}${visitPartsLabel(appointment) ? ` · ${visitPartsLabel(appointment)}` : ""}`),
-      el("p", "muted", "⭐ is the suggested person for each role: the most experienced phlebotomist free, lab managers, post-docs and grad students before RAs for scans, then whoever has done that role least in the past 4 weeks. Anyone trained can be chosen; ⚠️ and red mean a conflict."),
+      el("p", "muted", "⭐ is the suggested person for each role. Anyone trained for a role can be chosen; ⚠️ and red indicate a schedule conflict."),
+      teamSchedules(),
     ];
     if (draft.lab) {
       const section = el("div", "staff-section");
@@ -2124,7 +2125,6 @@ function openStaffingDialog(iso, appointment) {
     managerSection.append(el("p", "muted", "Pick one, or more than one if they're handing off."));
     managerSection.append(picker("managers", draft.managers, (emails) => { draft.managers = emails; }));
     body.push(managerSection);
-    body.push(teamSchedules());
 
     // Notes go at the top of the staff's calendar events. They're kept as they're typed, so redrawing keeps them.
     const notesSection = el("div", "staff-section");
