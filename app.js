@@ -1890,6 +1890,95 @@ function openStaffingDialog(iso, appointment) {
     }
   };
 
+  // The day for each person on the team being picked (or, ticked, everyone trained for a role this visit needs): when
+  // they can't be in the lab, their other visits that day, and their roles on this one, against the visit's times.
+  let showEveryone = false;
+  const teamSchedules = () => {
+    const section = el("div", "staff-section");
+    section.append(el("h3", "", "Team's Schedules That Day"));
+    const visitStaff = { ...draft, scan: draft.scan && { ...draft.scan, wanding: draft.wandingRequired ? draft.scan.wanding : null } };
+    const roles = staffRoles(appointment, visitStaff);
+    const team = [...new Set(roles.map((role) => role.email))];
+    const roleNeeded = (role) => (role === "dryLab" ? draft.lab && needs.dryLab
+      : role === "phlebotomy" ? draft.lab && needs.phlebotomy && !draft.lab.mobilePhlebotomy
+        : role === "wetLab" ? Boolean(draft.lab)
+          : role === "wanding" ? draft.scan && draft.wandingRequired
+            : role === "managers" ? true : Boolean(draft.scan));
+    const others = showEveryone
+      ? people.filter((person) => !team.includes(person.email) && Object.keys(eligible).some((role) => roleNeeded(role) && eligible[role](person)))
+        .sort((a, b) => a.name.localeCompare(b.name)).map((person) => person.email)
+      : [];
+    const toggle = el("input");
+    toggle.type = "checkbox";
+    toggle.checked = showEveryone;
+    toggle.addEventListener("change", () => {
+      showEveryone = toggle.checked;
+      render();
+    });
+    const toggleLabel = el("label", "check-field");
+    toggleLabel.append(toggle, "Also show everyone else trained for this visit");
+    section.append(toggleLabel);
+    if (!team.length && !others.length) {
+      section.append(el("p", "muted", "Pick someone above to see their day here."));
+      return section;
+    }
+
+    const from = Math.min(8 * 60, Math.floor(window.start / 60) * 60);
+    const to = Math.max(17 * 60, Math.ceil(window.end / 60) * 60);
+    const place = (node, start, end) => {
+      const left = Math.max(start, from);
+      const right = Math.min(end, to);
+      node.style.left = `${((left - from) / (to - from)) * 100}%`;
+      node.style.width = `${(Math.max(right - left, 0) / (to - from)) * 100}%`;
+      return node;
+    };
+    const otherVisits = visitsOn(iso).filter((visit) => visitKey(visit) !== key)
+      .map((visit) => ({ visit, doc: staffingFor(visit) })).filter(({ doc }) => doc);
+    const grid = el("div", "day-grid");
+    const hours = el("div", "day-hours");
+    for (let hour = from; hour < to; hour += 60) {
+      hours.append(place(el("span", "", clockTime(hour).replace(":00", "")), hour, hour + 60));
+    }
+    grid.append(el("div", ""), hours);
+    const row = (email, faded) => {
+      const mine = roles.filter((role) => role.email === email);
+      const label = el("div", `day-name${faded ? " muted" : ""}`, nameOf(email));
+      if (mine.length) label.title = mine.map((role) => role.role).join(", ");
+      const track = el("div", `day-track${faded ? " faded" : ""}`);
+      track.append(place(el("div", "day-visit"), window.start, window.end));
+      const busy = (start, end, text, kind = "busy") => {
+        const band = place(el("div", `day-${kind}`), start, end);
+        band.title = `${text}, ${clockTime(start)} – ${clockTime(end)}`;
+        band.append(el("span", "", text));
+        track.append(band);
+      };
+      for (const block of data.availability.filter((item) => blockOverlaps(item, email, iso, 0, 24 * 60, data))) {
+        busy(toMinutes(block.start), toMinutes(block.end), block.type === "class" ? "Class" : block.note || "Conflict");
+      }
+      for (const request of data.timeOff.filter((item) => timeOffOverlaps(item, email, iso, 0, 24 * 60))) {
+        const text = `Time off${request.status === "pending" ? " (pending)" : ""}`;
+        if (request.start) busy(toMinutes(request.start), toMinutes(request.end), text);
+        else busy(from, to, `Out of office${request.status === "pending" ? " (pending)" : ""}`);
+      }
+      for (const { visit, doc } of otherVisits) {
+        for (const role of staffRoles(visit, doc).filter((item) => item.email === email)) busy(role.from, role.to, `Other visit: ${role.role}`, "other");
+      }
+      for (const role of mine) busy(role.from, role.to, role.role, "role");
+      grid.append(label, track);
+    };
+    for (const email of team) row(email, false);
+    for (const email of others) row(email, true);
+    section.append(grid);
+    const legend = el("div", "day-legend");
+    for (const [kind, text] of [["role", "This visit"], ["busy", "Can't be in the lab"], ["other", "Another visit"], ["visit", "Visit's times"]]) {
+      const item = el("span", "");
+      item.append(el("i", `day-key day-${kind}`), text);
+      legend.append(item);
+    }
+    section.append(legend);
+    return section;
+  };
+
   let openRole = null;
   // A drop-down for one role (or, for lab managers, several people). Each person shows their count for this kind of
   // role; a conflict is shown in red underneath, and choosing someone with one asks first.
@@ -2035,6 +2124,7 @@ function openStaffingDialog(iso, appointment) {
     managerSection.append(el("p", "muted", "Pick one, or more than one if they're handing off."));
     managerSection.append(picker("managers", draft.managers, (emails) => { draft.managers = emails; }));
     body.push(managerSection);
+    body.push(teamSchedules());
 
     // Notes go at the top of the staff's calendar events. They're kept as they're typed, so redrawing keeps them.
     const notesSection = el("div", "staff-section");

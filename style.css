@@ -909,6 +909,24 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 .staff-option[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .staff-option .muted { font-size: 12px; }
 
+/* Team's schedules that day, in the staffing dialog: one row per person against the hours. */
+.day-grid { display: grid; grid-template-columns: minmax(70px, 120px) 1fr; gap: 4px 8px; align-items: center; margin-top: 8px; }
+.day-hours, .day-track { position: relative; }
+.day-hours { height: 14px; color: var(--muted); font-size: 10px; }
+.day-hours span { position: absolute; top: 0; border-left: 1px solid var(--line-strong); padding-left: 2px; white-space: nowrap; overflow: hidden; }
+.day-name { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.day-track { height: 22px; border-radius: 4px; background: var(--surface-muted); overflow: hidden; }
+.day-track.faded { opacity: 0.75; }
+.day-track > div { position: absolute; top: 0; bottom: 0; overflow: hidden; font-size: 10px; line-height: 22px; white-space: nowrap; }
+.day-track > div span { padding: 0 3px; }
+.day-visit { border: 1px dashed var(--accent); border-radius: 4px; background: var(--accent-soft); }
+.day-busy { background: repeating-linear-gradient(45deg, rgba(100, 116, 139, 0.35) 0 5px, rgba(100, 116, 139, 0.15) 5px 10px); color: #334155; font-weight: 600; }
+.day-other { background: #fde68a; color: #78350f; }
+.day-role { top: 5px !important; bottom: 5px !important; border-radius: 3px; background: var(--accent); color: #fff; line-height: 12px !important; }
+.day-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; color: var(--muted); font-size: 11px; }
+.day-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.day-key { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+
 /* Booking page */
 .booking-filter { margin: 12px 0 4px; }
 .booking-day { margin: 18px 0 6px; font-size: 14px; }
