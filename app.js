@@ -2238,7 +2238,10 @@ function openNewVisitDialog(iso, start, end) {
       } else {
         scan = { ...range, wandingRequired: true };
       }
-      await Store.saveAppointment({ id: null }, { date: iso, cancelled: false, lab, scan, ...(confirmedBox.checked ? bookingFields("booked") : {}) });
+      // A visit added on a weekday more than 60 days out, before its default visit appears, becomes that default visit, so
+      // the day doesn't get a second one when the default would have been added.
+      const defaultFor = iso > defaultVisitsThrough(new Date()) && appointmentsOn(iso, appointments, staffHolidays).some((item) => item.defaultFor === iso && !item.id) ? iso : null;
+      await Store.saveAppointment({ id: null, defaultFor }, { date: iso, ...(defaultFor ? { defaultFor } : {}), cancelled: false, lab, scan, ...(confirmedBox.checked ? bookingFields("booked") : {}) });
       pingSync();
       await refresh();
       return confirmedBox.checked ? "Visit added and marked booked." : "Visit added. It's open for booking.";
