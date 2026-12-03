@@ -172,6 +172,16 @@ function visitWindow(appointment) {
   return { start, end, wrapUpStart: Math.max(start, Math.min(afterScan, end - WRAP_UP_MINUTES)) };
 }
 
+// The end of a full visit after both its parts are over, which its lab managers cover, in minutes: for instance when a
+// late start or an early scan leaves the lab portion short of 2 hours. Null when the parts fill the visit, or it has
+// only one part.
+function wrapUpPortion(appointment) {
+  if (!appointment.lab || !appointment.scan) return null;
+  const { end } = visitWindow(appointment);
+  const partsEnd = Math.max(timeToMinutes(appointment.lab.end), timeToMinutes(appointment.scan.end));
+  return partsEnd < end ? { start: partsEnd, end } : null;
+}
+
 function lengthText(minutes) {
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;

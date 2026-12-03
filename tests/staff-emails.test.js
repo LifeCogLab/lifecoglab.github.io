@@ -31,3 +31,7 @@ check("a lab manager's own wording replaces the paragraph", custom.slice(2, 4), 
 const reminder = staffEmailContent("Dan", [{ type: "reminder", key: "v", visit: visitStaffEntry(visit(), full, 1), roles: visitStaffEntry(visit(), full, 1).people.dan }], date);
 check("a re-sent email reminds them of their assignment", reminder.lines[2], "A reminder that you're staffed for the visit on **==2026-12-02 (9:00 AM – 1:00 PM)==**. **Your assignment:** Dry Lab (9:00-11:00), Scanner (11:00-12:30 ⚠️ [SHORT SCAN]), & Lab Manager (Whole Visit).");
 check("with its own subject", reminder.subject, "Study Visit: reminder that you're staffed for 2026-12-02");
+
+check("a short lab portion leaves a wrap-up", wrapUpPortion({ lab: { start: "09:30", end: "11:00" }, scan: { start: "11:00", end: "13:00" } }), { start: 13 * 60, end: 13 * 60 + 30 });
+check("a usual visit has no separate wrap-up", wrapUpPortion({ lab: { start: "09:00", end: "11:00" }, scan: { start: "11:00", end: "13:00" } }), null);
+check("nor does a scan-only visit", wrapUpPortion({ scan: { start: "11:00", end: "12:00" } }), null);

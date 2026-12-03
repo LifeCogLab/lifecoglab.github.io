@@ -720,7 +720,8 @@ function staffingFor(appointment) {
 
 // Who's staffing one part of a visit, shown to the whole lab on the Lab Calendar, such as "📝 Ann · 🩸 Ben · 🧪 Cat ·
 // 👩‍💻 Dana" for the lab or "🧠 Ann, Ben · 🧲 Cat" for the scan. Lab managers go with the lab, or the scan on a
-// scan-only visit. Whoever does wanding/taping is only listed when they aren't already one of the scanners.
+// scan-only visit, and are all there is for the wrap-up. Whoever does wanding/taping is only listed when they aren't
+// already one of the scanners.
 function staffLine(appointment, part, doc) {
   const names = (emails) => emails.filter(Boolean).map(nameFor).join(", ");
   const items = [];
@@ -729,12 +730,12 @@ function staffLine(appointment, part, doc) {
     if (lab.dryLab) items.push(`📝 ${nameFor(lab.dryLab)}`);
     if (lab.mobilePhlebotomy || lab.phlebotomy) items.push(`🩸 ${lab.mobilePhlebotomy ? "Mobile Phleb" : nameFor(lab.phlebotomy)}`);
     if (lab.wetLab) items.push(`🧪 ${nameFor(lab.wetLab)}`);
-  } else {
+  } else if (part === "scan") {
     const scan = doc.scan || {};
     if (scan.lead || scan.support) items.push(`🧠 ${names([scan.lead, scan.support])}`);
     if (scan.wanding && scan.wanding !== scan.lead && scan.wanding !== scan.support) items.push(`🧲 ${nameFor(scan.wanding)}`);
   }
-  if ((part === "lab" || !appointment.lab) && (doc.managers || []).length) items.push(`👩‍💻 ${names(doc.managers)}`);
+  if ((part === "lab" || part === "wrapUp" || !appointment.lab) && (doc.managers || []).length) items.push(`👩‍💻 ${names(doc.managers)}`);
   return items.join(" · ");
 }
 
@@ -2982,13 +2983,18 @@ function renderAppointmentsColumn(column, iso) {
   const items = visits.flatMap((appointment, index) => {
     const status = visitStatus(appointment);
     const number = day.length > 1 ? day.findIndex((visit) => visitKey(visit) === visitKey(appointment)) + 1 : 0;
-    // Confirmed visits show their lab portion and scan; open and booked ones are one block for the whole visit.
+    // Confirmed visits show their lab portion and scan, and the wrap-up when the two end before the visit does; open and
+    // booked ones are one block for the whole visit.
     if (status !== "confirmed") {
       const window = visitWindow(appointment);
       return [{ start: minutesToTime(window.start), end: minutesToTime(window.end), appointment, status, number, part: null }];
     }
-    return ["lab", "scan"].filter((kind) => appointment[kind])
-      .map((kind) => ({ start: appointment[kind].start, end: appointment[kind].end, appointment, status, number, part: kind }));
+    const wrapUp = wrapUpPortion(appointment);
+    return [
+      ...["lab", "scan"].filter((kind) => appointment[kind])
+        .map((kind) => ({ start: appointment[kind].start, end: appointment[kind].end, appointment, status, number, part: kind })),
+      ...(wrapUp ? [{ start: minutesToTime(wrapUp.start), end: minutesToTime(wrapUp.end), appointment, status, number, part: "wrapUp" }] : []),
+    ];
   });
   for (const { block: item, lane, laneCount } of layoutDay(items)) {
     const { appointment, status, part } = item;
@@ -3000,16 +3006,16 @@ function renderAppointmentsColumn(column, iso) {
     node.style.setProperty("--block-height", heightFor(item.start, item.end));
     const title = status === "open"
       ? (appointment.booking === "rebooking" ? "Open Slot · Booking Cancelled" : "Open Participant Slot")
-      : status === "booked" ? "BOOKED · Waiting for Confirmation" : `Scheduled · ${part === "lab" ? "Lab" : "Scan"}`;
+      : status === "booked" ? "BOOKED · Waiting for Confirmation" : `Scheduled · ${{ lab: "Lab", scan: "Scan", wrapUp: "Wrap-up" }[part]}`;
     // A scheduled lab or scan with a note for its staff starts with 📝 [SEE NOTE], as on the staff's calendar events.
-    const noted = part && appointment[part === "lab" ? "labNote" : "scanNote"] ? `${SEE_NOTE} ` : "";
+    const noted = part && part !== "wrapUp" && appointment[part === "lab" ? "labNote" : "scanNote"] ? `${SEE_NOTE} ` : "";
     const heading = el("strong", "", `${noted}${item.number ? `Visit ${item.number} · ` : ""}${title}`);
     const time = el(short ? "span" : "div", "slot-time", `${formatTime(item.start)} – ${formatTime(item.end)}`);
     if (short) heading.append(" ", time);
     node.append(heading, ...(short ? [] : [time]));
     const chips = el("div", "slot-chips");
-    if (unusualTimes(appointment, part || undefined, isStaffed(appointment)).length) chips.append(el("span", "slot-chip chip-unusual", SEE_TIME));
-    if (part !== "lab" && shortenedScan(appointment)) chips.append(el("span", "slot-chip chip-shortened", SHORTENED_SCAN));
+    if (part !== "wrapUp" && unusualTimes(appointment, part || undefined, isStaffed(appointment)).length) chips.append(el("span", "slot-chip chip-unusual", SEE_TIME));
+    if (part !== "lab" && part !== "wrapUp" && shortenedScan(appointment)) chips.append(el("span", "slot-chip chip-shortened", SHORTENED_SCAN));
     if (day.length > 1) chips.append(el("span", "slot-chip chip-many", `👥 ${day.length} participants`));
     if (status === "booked" && appointment.requestedStart) chips.append(el("span", "slot-chip chip-rebooking", `Asked to start ${formatTime(appointment.requestedStart)}`));
     if (status === "confirmed" && isReviewer()) {
@@ -3020,15 +3026,16 @@ function renderAppointmentsColumn(column, iso) {
     const doc = status === "confirmed" ? staffingFor(appointment) : null;
     const team = doc ? staffLine(appointment, part, doc) : "";
     if (team) node.append(el("div", "slot-staff", team));
-    if (staffingOverlay && isReviewer() && !doc) node.append(blockStaffingInfo(iso, appointment, part));
+    if (staffingOverlay && isReviewer() && !doc && part !== "wrapUp") node.append(blockStaffingInfo(iso, appointment, part));
     if (staffingOverlay && overlayPerson && isOnVisit(overlayPerson, appointment)) node.classList.add("person-on");
     node.title = [heading.textContent, ...(short ? [time.textContent] : []), ...[...chips.children].map((chip) => chip.textContent), ...(team ? [team] : [])].join(" · ");
-    // Lab managers can drag any block to move it, or drag its top or bottom edge to change when it starts or ends.
+    // Lab managers can drag any block to move it, or drag its top or bottom edge to change when it starts or ends. The
+    // wrap-up follows from the visit's other times, so it only opens the visit.
     if (isReviewer()) {
       makeInteractive(node, {
         start: item.start,
         end: item.end,
-        draggable: true,
+        draggable: part !== "wrapUp",
         onOpen: () => openLabCalendarDialog(iso, appointment),
         onCommit: async (start, end) => {
           try {
