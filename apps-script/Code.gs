@@ -19,8 +19,8 @@ const CONFIG = {
   visitsCalendarName: "LCL Avail Visits",
   confirmedCalendarName: "LCL Confirmed Visits",
   celebrationsCalendarName: "LCL Birthdays & Graduations",
-  // Booked visits with their Screener IDs, from the booking form. Private to the script's owner; share it with the other
-  // lab managers by hand. Nothing in it is ever saved to the site or its database.
+  // The calendar booked visits and their Screener IDs used to go on, before they moved to LCL Avail Visits. Its
+  // Screener IDs are copied over once; after that the script leaves it alone, to delete by hand.
   appointmentsCalendarName: "LCL Participant Appointments",
   daysAhead: 60,
   timeZone: "America/Los_Angeles",
@@ -51,8 +51,12 @@ const CONFIG = {
 // Google Calendar's event colors, which look the same to everyone the calendar is shared with.
 // LCL Avail Visits is colored by booking: 8 is gray (Graphite) for open, 9 is blue (Blueberry) for booked and waiting to be
 // confirmed, 10 is green (Basil) for confirmed, and 6 is orange (Tangerine) for a cancelled booking waiting to be
-// rebooked. Visits from before booking moved to the website keep the calendar's own color.
+// rebooked. Visits from before booking moved to the website keep the calendar's own color. A booked visit whose Screener
+// ID has come in from the booking form is 5, yellow (Banana), and a form answer for a visit that's gone is 11, red (Tomato).
 const BOOKING_COLORS = { open: "8", booked: "9", confirmed: "10", rebooking: "6" };
+const SCREENER_COLOR = "5";
+const CHECK_BOOKING_COLOR = "11";
+const VISITS_CALENDAR_DESCRIPTION = "Participant visits for lab managers only: gray when open, blue when booked, yellow once its Screener ID is in, orange when a booking was cancelled and it's open to rebook. Says who's available for each part. From the Lifespan Cognition Lab Researcher Portal.";
 const BOOKING_TITLES = { open: "Open", booked: "Booked", confirmed: "Confirmed", rebooking: "Rebooking" };
 // ❗ for a visit that can't be fully staffed, so it isn't mistaken for the ⚠️ booking flags.
 const TITLE_MARKS = { ready: "✅", tight: "🟡", problem: "❗" };
@@ -137,9 +141,10 @@ function hourlySync() {
 // --- The booking form ---
 // After booking a visit on the site, the booker is sent to this Google Form, with the visit filled in, to give its
 // Screener ID and any note for the lab managers. The form needs a USC sign-in, and nobody but its owner sees the
-// answers. Every 10 minutes the script puts each answer on LCL Participant Appointments (a calendar only the lab
-// managers have), emails it to the lab managers, and deletes it from the form. So the Screener ID is only ever kept
-// on that calendar and in those emails: never on the site or in its database. The note, which mustn't identify the
+// answers. Every 10 minutes the script keeps each Screener ID (see loadScreeners) and shows it on the visit's LCL Avail
+// Visits event (a calendar only the lab managers have), emails it to the lab managers, and deletes it from the form. So
+// the Screener ID is only ever kept by the script, on that calendar and in those emails: never on the site or in its
+// database. The note, which mustn't identify the
 // participant, is also saved on the visit, as a note typed on the site used to be, so lab managers see it there.
 // The site gets the form's link (with the visit field left as VISIT_PLACEHOLDER) from settings/bookingForm.
 const VISIT_PLACEHOLDER = "VISIT_PLACEHOLDER";
@@ -221,8 +226,6 @@ function checkBookingForm(site, today) {
   const form = bookingForm();
   const responses = form.getResponses();
   if (!responses.length) return;
-  const calendarId = calendarIdFor("appointmentsCalendarId", CONFIG.appointmentsCalendarName,
-    "Booked participant visits with their Screener IDs, from the Researcher Portal's booking form. Only for lab managers.");
   const { rules } = site;
   const nameOf = (email) => (site.members.find((member) => member.id === email) || {}).name || email;
   const booked = [];
@@ -236,15 +239,10 @@ function checkBookingForm(site, today) {
     const note = answers[FORM_NOTE] || "";
     if (appointment && note) writeDocument(`appointments/${visit.key}`, { bookerNote: note.slice(0, 500) });
     if (appointment) {
-      const window = rules.visitWindow(appointment);
-      Calendar.Events.insert({
-        summary: `Participant Visit · Screener ID: ${screener}`,
-        description: [...(note ? [`*NOTE (from the booker): ${note}`, ""] : []), `Booked by ${nameOf(by)} (${by}) on the Researcher Portal.`, `Confirm and staff it: ${CONFIG.siteUrl}#visit=${visit.key}`].join("\n"),
-        start: { dateTime: dateAtMinutes(visit.date, window.start).toISOString(), timeZone: CONFIG.timeZone },
-        end: { dateTime: dateAtMinutes(visit.date, window.end).toISOString(), timeZone: CONFIG.timeZone },
-        colorId: APPOINTMENT_COLORS.booked,
-        extendedProperties: { private: { labKey: visit.key } },
-      }, calendarId, { sendUpdates: "none" });
+      // Kept before the answer is deleted, so it can't be lost in between.
+      const screeners = loadScreeners();
+      screeners[visit.key] = { id: screener, date: visit.date };
+      saveScreeners(screeners);
       booked.push({ id: `${visit.key}:booked`, owner: null, date: visit.date, appointment, by: nameOf(by), screener, note });
     } else {
       // A visit that's since been cancelled or moved: the lab managers are told, with the answer as it was.
@@ -253,21 +251,21 @@ function checkBookingForm(site, today) {
         description: `From ${nameOf(by)} (${by}) for "${answers.Visit}", which isn't on the Lab Calendar any more.${note ? `\nNote: ${note}` : ""}`,
         start: { date: isoOf(today) },
         end: { date: isoOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)) },
-        colorId: APPOINTMENT_COLORS.check,
-      }, calendarId, { sendUpdates: "none" });
+        colorId: CHECK_BOOKING_COLOR,
+      }, calendarIdFor("calendarId", CONFIG.visitsCalendarName, VISITS_CALENDAR_DESCRIPTION), { sendUpdates: "none" });
       booked.push({ id: `${response.getId()}:unmatched`, owner: null, date: isoOf(today), appointment: null, by: nameOf(by), visit: answers.Visit, screener, note });
     }
     form.deleteResponse(response.getId());
   }
   emailReviewers(rules, site.members, "bookings", booked, (items) => bookingsEmail(rules, items));
-  console.log(`${responses.length} booking form answer(s) added to ${CONFIG.appointmentsCalendarName}.`);
+  console.log(`${responses.length} booking form answer(s) added to ${CONFIG.visitsCalendarName}.`);
 }
 
 function bookingsEmail(rules, items) {
   const lines = [];
   for (const item of items) {
     if (!item.appointment) {
-      lines.push(`• ${bold(item.by)} sent Screener ID ${highlight(bold(item.screener))} for ${item.visit}, which ${bold("isn't on the Lab Calendar any more")}. It's on ${CONFIG.appointmentsCalendarName} today, to sort out.`,
+      lines.push(`• ${bold(item.by)} sent Screener ID ${highlight(bold(item.screener))} for ${item.visit}, which ${bold("isn't on the Lab Calendar any more")}. It's on ${CONFIG.visitsCalendarName} today, in red, to sort out.`,
         ...(item.note ? [`  Note: ${item.note}`] : []));
       continue;
     }
@@ -280,38 +278,52 @@ function bookingsEmail(rules, items) {
   }
   return {
     subject: items.length === 1 && items[0].appointment ? `Lab schedule: booked for ${emailDateWithDay(items[0].date)}` : `Lab schedule: ${items.length} new booking(s)`,
-    lines: [...lines, "", `It's also on ${bold(CONFIG.appointmentsCalendarName)} in Google Calendar. Please don't forward this email.`],
+    lines: [...lines, "", `It's also on ${bold(CONFIG.visitsCalendarName)} in Google Calendar, in yellow, within 10 minutes. Please don't forward this email.`],
   };
 }
 
-// Keeps LCL Participant Appointments in step with the site: a visit whose times change is moved, and one that's no
-// longer booked (cancelled, or open to rebook) is taken off. Events only ever come from the booking form, since the
-// Screener ID is nowhere else.
-// Google Calendar's event colors on LCL Participant Appointments: booked visits in Banana (yellow), and bookings to sort
-// out in Tomato (red), so neither is the calendar's own gray.
-const APPOINTMENT_COLORS = { booked: "5", check: "11" };
+// Screener IDs from the booking form, by visit key, as { id, date, shown }. They're kept in the script's own properties,
+// which only its owner can see (never on the site or in its database), and shown on the visit's LCL Avail Visits event
+// while it's booked or confirmed. One is forgotten when its booking is cancelled, its visit has passed, or a lab manager
+// deletes the event it was shown on (which then isn't put back, once the visit is confirmed).
+function loadScreeners() {
+  try {
+    return JSON.parse(PropertiesService.getScriptProperties().getProperty("screenerIds") || "{}");
+  } catch (error) {
+    return {};
+  }
+}
 
-function syncAppointments(site, today) {
-  if (!PropertiesService.getScriptProperties().getProperty("appointmentsCalendarId")) return;
-  const calendarId = calendarIdFor("appointmentsCalendarId", CONFIG.appointmentsCalendarName, "");
-  const { rules } = site;
+function saveScreeners(screeners) {
+  PropertiesService.getScriptProperties().setProperty("screenerIds", JSON.stringify(screeners));
+}
+
+// Booked visits used to go on their own calendar, LCL Participant Appointments. Its Screener IDs for visits still to
+// come are copied over once, and the calendar is then left alone, to delete by hand.
+function copyOldScreeners(screeners, today) {
+  const properties = PropertiesService.getScriptProperties();
+  const oldId = properties.getProperty("appointmentsCalendarId");
+  if (!oldId || properties.getProperty("appointmentsCopied")) return;
   const end = new Date(today.getFullYear(), today.getMonth(), today.getDate() + CONFIG.daysAhead + 7);
-  for (const event of listEvents(calendarId, new Date(today.getFullYear(), today.getMonth(), today.getDate()), end)) {
+  for (const event of listEvents(oldId, new Date(today.getFullYear(), today.getMonth(), today.getDate()), end)) {
     const key = ((event.extendedProperties || {}).private || {}).labKey;
-    if (!key || !event.start.dateTime) continue;
-    const date = isoOf(new Date(event.start.dateTime));
-    const appointment = visitsOn(rules, date, site.appointments, site.holidays).find((item) => rules.visitKey(item) === key);
-    if (!appointment || rules.visitStatus(appointment) === "open") {
-      Calendar.Events.remove(calendarId, event.id, { sendUpdates: "none" });
-      continue;
-    }
-    const window = rules.visitWindow(appointment);
-    const start = dateAtMinutes(date, window.start).toISOString();
-    const finish = dateAtMinutes(date, window.end).toISOString();
-    // Events from before visits had their own color get it too.
-    if (new Date(event.start.dateTime).toISOString() !== start || new Date(event.end.dateTime).toISOString() !== finish || event.colorId !== APPOINTMENT_COLORS.booked) {
-      Calendar.Events.patch({ start: { dateTime: start, timeZone: CONFIG.timeZone }, end: { dateTime: finish, timeZone: CONFIG.timeZone }, colorId: APPOINTMENT_COLORS.booked }, calendarId, event.id, { sendUpdates: "none" });
-    }
+    const match = /Screener ID: (.+)$/.exec(event.summary || "");
+    if (key && match && event.start.dateTime && !screeners[key]) screeners[key] = { id: match[1].trim(), date: isoOf(new Date(event.start.dateTime)) };
+  }
+  properties.setProperty("appointmentsCopied", "1");
+}
+
+// Forgets the Screener IDs of visits whose booking was cancelled or that have passed.
+function pruneScreeners(rules, screeners, appointments, holidays, today) {
+  const todayIso = isoOf(today);
+  for (const [key, saved] of Object.entries(screeners)) {
+    // A visit that's been moved is looked for on its new date.
+    const stored = appointments.find((item) => rules.visitKey(item) === key);
+    const date = stored && stored.date ? stored.date : saved.date;
+    saved.date = date;
+    const visit = visitsOn(rules, date, appointments, holidays).find((item) => rules.visitKey(item) === key);
+    const status = visit ? rules.visitStatus(visit) : null;
+    if (date < todayIso || (visit && status !== "booked" && status !== "confirmed")) delete screeners[key];
   }
 }
 
@@ -397,10 +409,25 @@ function writeDocument(path, fields) {
 }
 
 function syncVisits(site, staffing, today) {
-  const wanted = buildVisitEvents(site.rules, site.data, site.appointments, site.holidays, today, staffing);
-  const calendarId = calendarIdFor("calendarId", CONFIG.visitsCalendarName,
-    "Participant visits: gray when open, blue when booked, orange when a booking was cancelled and it's open to rebook. Says who's available for each part. From the Lifespan Cognition Lab Researcher Portal.");
+  const calendarId = calendarIdFor("calendarId", CONFIG.visitsCalendarName, VISITS_CALENDAR_DESCRIPTION);
+  const screeners = loadScreeners();
+  const before = JSON.stringify(screeners);
+  copyOldScreeners(screeners, today);
+  pruneScreeners(site.rules, screeners, site.appointments, site.holidays, today);
+  // A Screener ID whose event has been deleted by hand is forgotten.
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const onCalendar = new Set(listEvents(calendarId, start, new Date(start.getFullYear(), start.getMonth(), start.getDate() + CONFIG.daysAhead + 1))
+    .map((event) => ((event.extendedProperties || {}).private || {}).labKey).filter(Boolean));
+  for (const [key, saved] of Object.entries(screeners)) {
+    if (saved.shown && !onCalendar.has(`${key}:visit`)) delete screeners[key];
+  }
+  const wanted = buildVisitEvents(site.rules, site.data, site.appointments, site.holidays, today, staffing, screeners);
   const changes = writeCalendar(calendarId, wanted, today, CONFIG.daysAhead + 1);
+  for (const item of wanted) {
+    const key = item.key.replace(/:visit$/, "");
+    if (item.color === SCREENER_COLOR && screeners[key]) screeners[key].shown = true;
+  }
+  if (JSON.stringify(screeners) !== before) saveScreeners(screeners);
   console.log(`${CONFIG.visitsCalendarName} synced: ${wanted.length} visits, ${changes.created} added, ${changes.updated} updated, ${changes.deleted} removed.`);
 }
 
@@ -432,12 +459,12 @@ function frequentChecks() {
         staffing = listCollection("staffing");
       }],
       ["Cancellation emails", () => site && checkCancellations(site, staffing, today)],
+      // Before LCL Avail Visits, so a Screener ID that's just come in shows there straight away.
+      ["Booking form", () => site && checkBookingForm(site, today)],
       [CONFIG.visitsCalendarName, () => site && syncVisits(site, staffing, today)],
       [CONFIG.confirmedCalendarName, () => site && syncConfirmed(site, staffing, today)],
       ["Staff emails", () => site && notifyStaff(site, staffing, today)],
       ["Re-sent staff emails", () => site && CONFIG.inviteStaff && resendStaffEmails(site, staffing)],
-      ["Booking form", () => site && checkBookingForm(site, today)],
-      [CONFIG.appointmentsCalendarName, () => site && syncAppointments(site, today)],
     ]);
   });
 }
@@ -877,14 +904,14 @@ function cancellationsEmail(rules, items) {
   if (bookings.length) {
     lines.push(bookings.length === 1 ? `A booking was ${cancelled}:` : `Bookings were ${cancelled}:`, "");
     for (const item of bookings) lines.push(`• ${describe(item)}${item.visit.by ? `, cancelled by ${bold(item.visit.by)}` : ""}`, `  Cancel the visit if it won't be rebooked: ${CONFIG.siteUrl}#visit=${item.key}`);
-    lines.push("", `The visit ${bold("stays open")} so it can be rebooked, and its staff ${bold("haven't been told")}. It's taken off ${CONFIG.appointmentsCalendarName} automatically.`);
+    lines.push("", `The visit ${bold("stays open")} so it can be rebooked, and its staff ${bold("haven't been told")}. Its Screener ID comes off ${CONFIG.visitsCalendarName} automatically.`);
   }
   if (visits.length) {
     if (lines.length) lines.push("");
     lines.push(visits.length === 1 ? `A visit was ${cancelled}:` : `Visits were ${cancelled}:`, "", ...visits.map((item) => `• ${describe(item)}`), "",
       CONFIG.inviteStaff
-        ? `Its staff are emailed automatically within 10 minutes. It's taken off ${CONFIG.appointmentsCalendarName} automatically.`
-        : `Staff emails are switched off for now, so its staff ${bold("haven't been emailed")}. It's taken off ${CONFIG.appointmentsCalendarName} automatically.`);
+        ? `Its staff are emailed automatically within 10 minutes. It's taken off ${CONFIG.visitsCalendarName} automatically.`
+        : `Staff emails are switched off for now, so its staff ${bold("haven't been emailed")}. It's taken off ${CONFIG.visitsCalendarName} automatically.`);
   }
   return { subject, lines };
 }
@@ -1443,9 +1470,11 @@ function reasonsFor(rules, result) {
 
 // One event per visit, for the whole visit. Its color is its booking; its title and description say whether each part
 // can be staffed, who's available, and whether it's staffed. Confirmed visits are left off, since they're on LCL
-// Confirmed Visits; one whose booking is cancelled comes back, open to rebook, marked [CANCELED APT]. Open slots in the
-// next 2 weeks are marked to book soon. Kept free of Google services so it can be tested.
-function buildVisitEvents(rules, data, appointments, holidays, today, staffing = []) {
+// Confirmed Visits, unless its Screener ID came in from the booking form: a booked or confirmed visit with one stays,
+// yellow, with the Screener ID in its title, since this calendar is the only place it's shown. One whose booking is
+// cancelled comes back, open to rebook, marked [CANCELED APT]. Open slots in the next 2 weeks are marked to book soon.
+// `screeners` is from loadScreeners. Kept free of Google services so it can be tested.
+function buildVisitEvents(rules, data, appointments, holidays, today, staffing = [], screeners = {}) {
   const events = [];
   const through = rules.defaultVisitsThrough(today);
   const nameOf = (email) => (data.members.find((member) => member.email === email) || {}).name || email;
@@ -1453,8 +1482,10 @@ function buildVisitEvents(rules, data, appointments, holidays, today, staffing =
     const iso = isoOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset));
     const visits = visitsOn(rules, iso, appointments, holidays, through);
     visits.forEach((appointment, index) => {
-      if (rules.visitStatus(appointment) === "confirmed") return;
       const key = rules.visitKey(appointment);
+      const booked = ["booked", "confirmed"].includes(rules.visitStatus(appointment));
+      const screener = booked && screeners[key] ? screeners[key].id : "";
+      if (rules.visitStatus(appointment) === "confirmed" && !screener) return;
       const window = rules.visitWindow(appointment);
       const parts = ["lab", "scan"].filter((kind) => appointment[kind]).map((kind) => ({ kind, result: rules.evaluateVisitSlot(iso, appointment[kind], kind, data) }));
       const managers = rules.evaluateManagers(rules.managerCandidates(iso, data), window);
@@ -1475,7 +1506,7 @@ function buildVisitEvents(rules, data, appointments, holidays, today, staffing =
 
       // Any notes come first: the booker's note to the lab managers, and the notes for the staff.
       const notes = [["Note from the booker", appointment.bookerNote], ["Note for the lab staff", appointment.labNote], ["Note for the scan staff", appointment.scanNote]].filter(([, text]) => text);
-      const lines = [...notes.flatMap(([label, text]) => [`*NOTE (${label.replace(/^Note /, "")}): ${text}`]), ...(notes.length ? [""] : []), ...unusualLines(rules, appointment, undefined, Boolean(doc)), `Whole visit: ${rules.clockTime(window.start)} – ${rules.clockTime(window.end)}${partsLabel ? ` (${partsLabel})` : ""}`];
+      const lines = [...(screener ? [`Screener ID: ${screener}`, ""] : []), ...notes.flatMap(([label, text]) => [`*NOTE (${label.replace(/^Note /, "")}): ${text}`]), ...(notes.length ? [""] : []), ...unusualLines(rules, appointment, undefined, Boolean(doc)), `Whole visit: ${rules.clockTime(window.start)} – ${rules.clockTime(window.end)}${partsLabel ? ` (${partsLabel})` : ""}`];
       if (booking) lines.push(`Booking: ${BOOKING_TITLES[booking]}${appointment.bookedByName ? ` (${appointment.bookedByName})` : ""}${appointment.requestedStart && status === "booked" ? `, asked to start at ${emailTime(appointment.requestedStart)}` : ""}`);
       if (visits.length > 1) lines.push(`👥 ${visits.length} participants are scheduled this day.`);
       for (const part of parts) lines.push("", ...partLines(rules, iso, appointment, part.kind, part.result));
@@ -1491,11 +1522,11 @@ function buildVisitEvents(rules, data, appointments, holidays, today, staffing =
       events.push({
         key: `${key}:visit`,
         // A cancelled booking waiting to be rebooked has no ✅, which could read as all set; 🟡 and ❗ still show.
-        title: `${flags.length ? `${flags.join(" ")} ` : ""}${[booking === "rebooking" && state === "ready" ? "" : TITLE_MARKS[state], doc && check.issues.length ? "⚠️" : ""].filter(Boolean).map((mark) => `${mark} `).join("")}${notes.length ? `${rules.SEE_NOTE} ` : ""}${seeTime ? `${rules.SEE_TIME} ` : ""}${short ? `${rules.SHORTENED_SCAN} ` : ""}${booking ? `${BOOKING_TITLES[booking]}: ` : ""}Participant Visit${visits.length > 1 ? ` ${index + 1}` : ""}${partsLabel ? ` (${partsLabel})` : ""}${tail.length ? ` · ${tail.join(", ")}` : ""}`,
+        title: `${flags.length ? `${flags.join(" ")} ` : ""}${[booking === "rebooking" && state === "ready" ? "" : TITLE_MARKS[state], doc && check.issues.length ? "⚠️" : ""].filter(Boolean).map((mark) => `${mark} `).join("")}${notes.length ? `${rules.SEE_NOTE} ` : ""}${seeTime ? `${rules.SEE_TIME} ` : ""}${short ? `${rules.SHORTENED_SCAN} ` : ""}${booking ? `${BOOKING_TITLES[booking]}: ` : ""}Participant Visit${visits.length > 1 ? ` ${index + 1}` : ""}${partsLabel ? ` (${partsLabel})` : ""}${screener ? ` · Screener ID: ${screener}` : ""}${tail.length ? ` · ${tail.join(", ")}` : ""}`,
         description: shortPhleb(lines.join("\n")),
         start: dateAtMinutes(iso, window.start),
         end: dateAtMinutes(iso, window.end),
-        color: booking ? BOOKING_COLORS[booking] : null,
+        color: screener ? SCREENER_COLOR : booking ? BOOKING_COLORS[booking] : null,
       });
     });
   }

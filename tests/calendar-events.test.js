@@ -21,6 +21,11 @@ check("confirmed visits are left off LCL Avail Visits", titles["11-23"], undefin
 check("a cancelled booking 3 days out", titles["11-24"], "⚠️⚠️⚠️ [BOOK NOW] [CANCELED APT] Rebooking: Participant Visit");
 check("an open slot within a week", titles["11-25"], "⚠️⚠️ [BOOK ASAP] ✅ Open: Participant Visit");
 check("an open slot within 2 weeks", titles["11-30"], "⚠️ [BOOK ASAP] ✅ Open: Participant Visit");
+const withScreener = buildVisitEvents(ready, data, slots, [], today, [], { d: { id: "S-9", date: "2026-11-23" }, c: { id: "S-8", date: "2026-11-24" } });
+const screened = withScreener.find((event) => event.key === "d:visit");
+check("a confirmed visit with its Screener ID stays on LCL Avail Visits", screened && screened.title, "✅ Confirmed: Participant Visit · Screener ID: S-9");
+check("in yellow", screened && screened.color, "5");
+check("a cancelled booking doesn't show its old Screener ID", withScreener.find((event) => event.key === "c:visit").title.includes("S-8"), false);
 check("the 3-days-out email subject", unbookedEmail(rules, unbookedSoon(rules, slots, [], today)).subject, "CANCEL/Rebook DNI Res on Tue 11/24");
 
 const booking = bookingsEmail(rules, [{ date: "2026-12-01", appointment: confirmed({}), by: "Jordan", screener: "S-123", note: "Thin veins" }]);

@@ -3308,7 +3308,7 @@ function openConfirmDialog(iso, appointment) {
   body.push(el("h3", "", "Notes for Staff"), ...bookerNoteLine(appointment, (key) => notes.copy(key, appointment.bookerNote)), notes.node);
   body.push(visitAvailability(iso, appointment));
   // Confirming goes straight on to staffing, with the suggested team filled in. Once the booking form is set up, the
-  // appointment and its Screener ID are already on LCL Participant Appointments, so there's nothing to add by hand.
+  // Screener ID is already on LCL Avail Visits, so there's nothing to add by hand.
   const confirm = (thenStaff) => async () => {
     await saveVisitTimes(appointment, times.read(), { confirmed: true, confirmedBy: me.email, confirmedAt: new Date().toISOString(), requestedStart: "", ...notes.read() });
     const confirmed = freshVisit(iso, appointment);
