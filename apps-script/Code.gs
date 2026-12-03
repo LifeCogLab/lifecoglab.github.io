@@ -242,6 +242,7 @@ function checkBookingForm(site, today) {
         description: [...(note ? [`*NOTE (from the booker): ${note}`, ""] : []), `Booked by ${nameOf(by)} (${by}) on the Researcher Portal.`, `Confirm and staff it: ${CONFIG.siteUrl}#visit=${visit.key}`].join("\n"),
         start: { dateTime: dateAtMinutes(visit.date, window.start).toISOString(), timeZone: CONFIG.timeZone },
         end: { dateTime: dateAtMinutes(visit.date, window.end).toISOString(), timeZone: CONFIG.timeZone },
+        colorId: APPOINTMENT_COLORS.booked,
         extendedProperties: { private: { labKey: visit.key } },
       }, calendarId, { sendUpdates: "none" });
       booked.push({ id: `${visit.key}:booked`, owner: null, date: visit.date, appointment, by: nameOf(by), screener, note });
@@ -252,6 +253,7 @@ function checkBookingForm(site, today) {
         description: `From ${nameOf(by)} (${by}) for "${answers.Visit}", which isn't on the Lab Calendar any more.${note ? `\nNote: ${note}` : ""}`,
         start: { date: isoOf(today) },
         end: { date: isoOf(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)) },
+        colorId: APPOINTMENT_COLORS.check,
       }, calendarId, { sendUpdates: "none" });
       booked.push({ id: `${response.getId()}:unmatched`, owner: null, date: isoOf(today), appointment: null, by: nameOf(by), visit: answers.Visit, screener, note });
     }
@@ -285,6 +287,10 @@ function bookingsEmail(rules, items) {
 // Keeps LCL Participant Appointments in step with the site: a visit whose times change is moved, and one that's no
 // longer booked (cancelled, or open to rebook) is taken off. Events only ever come from the booking form, since the
 // Screener ID is nowhere else.
+// Google Calendar's event colors on LCL Participant Appointments: booked visits in Basil (green), and bookings to sort
+// out in Tomato (red), so neither is the calendar's own gray.
+const APPOINTMENT_COLORS = { booked: "10", check: "11" };
+
 function syncAppointments(site, today) {
   if (!PropertiesService.getScriptProperties().getProperty("appointmentsCalendarId")) return;
   const calendarId = calendarIdFor("appointmentsCalendarId", CONFIG.appointmentsCalendarName, "");
@@ -302,8 +308,9 @@ function syncAppointments(site, today) {
     const window = rules.visitWindow(appointment);
     const start = dateAtMinutes(date, window.start).toISOString();
     const finish = dateAtMinutes(date, window.end).toISOString();
-    if (new Date(event.start.dateTime).toISOString() !== start || new Date(event.end.dateTime).toISOString() !== finish) {
-      Calendar.Events.patch({ start: { dateTime: start, timeZone: CONFIG.timeZone }, end: { dateTime: finish, timeZone: CONFIG.timeZone } }, calendarId, event.id, { sendUpdates: "none" });
+    // Events from before visits had their own color get it too.
+    if (new Date(event.start.dateTime).toISOString() !== start || new Date(event.end.dateTime).toISOString() !== finish || event.colorId !== APPOINTMENT_COLORS.booked) {
+      Calendar.Events.patch({ start: { dateTime: start, timeZone: CONFIG.timeZone }, end: { dateTime: finish, timeZone: CONFIG.timeZone }, colorId: APPOINTMENT_COLORS.booked }, calendarId, event.id, { sendUpdates: "none" });
     }
   }
 }
