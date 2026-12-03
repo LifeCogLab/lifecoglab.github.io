@@ -287,9 +287,9 @@ function bookingsEmail(rules, items) {
 // Keeps LCL Participant Appointments in step with the site: a visit whose times change is moved, and one that's no
 // longer booked (cancelled, or open to rebook) is taken off. Events only ever come from the booking form, since the
 // Screener ID is nowhere else.
-// Google Calendar's event colors on LCL Participant Appointments: booked visits in Basil (green), and bookings to sort
+// Google Calendar's event colors on LCL Participant Appointments: booked visits in Banana (yellow), and bookings to sort
 // out in Tomato (red), so neither is the calendar's own gray.
-const APPOINTMENT_COLORS = { booked: "10", check: "11" };
+const APPOINTMENT_COLORS = { booked: "5", check: "11" };
 
 function syncAppointments(site, today) {
   if (!PropertiesService.getScriptProperties().getProperty("appointmentsCalendarId")) return;
