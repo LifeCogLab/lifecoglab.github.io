@@ -7,6 +7,6 @@ function check(label, actual, expected) {
 // The Apps Script's code, with the site's scheduling rules, as the script sees them.
 function loadScript() {
   const RULES_SOURCE = readFile("scheduling.js");
-  const script = new Function("RULES_SOURCE", `${readFile("apps-script/Code.gs")}\nreturn { loadRules, buildVisitEvents, buildConfirmedEvents, unbookedSoon, unbookedEmail, staffEmail, bookingsEmail, isoOf };`)(RULES_SOURCE);
+  const script = new Function("RULES_SOURCE", `${readFile("apps-script/Code.gs")}\nreturn { loadRules, buildVisitEvents, buildConfirmedEvents, unbookedSoon, unbookedEmail, staffEmail, bookingsEmail, cancellationsEmail, isoOf };`)(RULES_SOURCE);
   return { ...script, rules: script.loadRules() };
 }

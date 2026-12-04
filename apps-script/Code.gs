@@ -861,6 +861,7 @@ function checkCancellations(site = loadSite(), staffing = listCollection("staffi
         booking: appointment.booking || "",
         by: appointment.bookedByName || appointment.bookedBy || "",
         owner: appointment.bookedBy || "",
+        reason: appointment.booking === "rebooking" ? appointment.cancelReason || "" : "",
         seeTime: rules.unusualTimes(appointment, undefined, staffed.has(key)).length > 0,
       };
     }
@@ -891,7 +892,7 @@ function checkCancellations(site = loadSite(), staffing = listCollection("staffi
   return { emailed, cancellations: items.length };
 }
 
-// Items are { key, kind: "booking" | "visit", visit: { date, times, by, seeTime } }.
+// Items are { key, kind: "booking" | "visit", visit: { date, times, by, reason, seeTime } }.
 function cancellationsEmail(rules, items) {
   const describe = (item) => `${dateMark(`${emailDateWithDay(item.visit.date)}, ${item.visit.times}`)}${item.visit.seeTime ? ` ${highlight(rules.SEE_TIME)}` : ""}`;
   const bookings = items.filter((item) => item.kind === "booking");
@@ -903,7 +904,8 @@ function cancellationsEmail(rules, items) {
   const lines = [];
   if (bookings.length) {
     lines.push(bookings.length === 1 ? `A booking was ${cancelled}:` : `Bookings were ${cancelled}:`, "");
-    for (const item of bookings) lines.push(`• ${describe(item)}${item.visit.by ? `, cancelled by ${bold(item.visit.by)}` : ""}`, `  Cancel the visit if it won't be rebooked: ${CONFIG.siteUrl}#visit=${item.key}`);
+    for (const item of bookings) lines.push(`• ${describe(item)}${item.visit.by ? `, cancelled by ${bold(item.visit.by)}` : ""}`,
+      ...(item.visit.reason ? [`  ${highlight(bold("Reason:"))} ${item.visit.reason}`] : []), `  Cancel the visit if it won't be rebooked: ${CONFIG.siteUrl}#visit=${item.key}`);
     lines.push("", `The visit ${bold("stays open")} so it can be rebooked, and its staff ${bold("haven't been told")}. Its Screener ID comes off ${CONFIG.visitsCalendarName} automatically.`);
   }
   if (visits.length) {

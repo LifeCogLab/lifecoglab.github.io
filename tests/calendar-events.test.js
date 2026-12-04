@@ -1,4 +1,4 @@
-const { rules, buildVisitEvents, buildConfirmedEvents, unbookedSoon, unbookedEmail, bookingsEmail, isoOf } = loadScript();
+const { rules, buildVisitEvents, buildConfirmedEvents, unbookedSoon, unbookedEmail, bookingsEmail, cancellationsEmail, isoOf } = loadScript();
 const data = { members: [{ email: "a@x", name: "Ann" }, { email: "b@x", name: "Ben" }, { email: "c@x", name: "Cat" }], availability: [], timeOff: [] };
 const confirmed = (scan) => ({ id: "v", date: "2026-12-01", defaultFor: "2026-12-01", lab: { start: "09:00", end: "11:00" }, scan: { start: "11:00", end: "13:00", ...scan }, booking: "booked", confirmed: true });
 const dniRes = (scan, staffed) => {
@@ -31,3 +31,6 @@ check("the 3-days-out email subject", unbookedEmail(rules, unbookedSoon(rules, s
 const booking = bookingsEmail(rules, [{ date: "2026-12-01", appointment: confirmed({}), by: "Jordan", screener: "S-123", note: "Thin veins" }]);
 check("the new booking email has the Screener ID", booking.lines.some((line) => line.includes("S-123")), true);
 check("and the booker's note", booking.lines.includes("  Note: Thin veins"), true);
+
+const cancellation = cancellationsEmail(rules, [{ key: "v", kind: "booking", visit: { date: "2026-12-01", times: "9:00 AM – 1:00 PM", by: "Jordan", reason: "Scheduling conflict" } }]);
+check("a cancelled booking's email gives the reason", cancellation.lines.some((line) => line.includes("Reason:") && line.includes("Scheduling conflict")), true);

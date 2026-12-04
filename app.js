@@ -709,9 +709,10 @@ function unusualNotice(appointment, kind) {
 
 // Booking (or cancelling one) always leaves the visit for a reviewer to confirm. `requestedStart` is a start time
 // the booker asked for instead of the slot's, or "".
-// A booker's note goes with their booking, and is cleared when a booking is cancelled.
-function bookingFields(status, requestedStart = "", bookerNote = "") {
-  return { booking: status, bookedBy: me.email, bookedByName: me.name, bookedAt: new Date().toISOString(), requestedStart, confirmed: false, bookerNote };
+// A booker's note goes with their booking, and is cleared when a booking is cancelled. Cancelling one gives why
+// (`cancelReason`), which is cleared when the slot is booked again.
+function bookingFields(status, requestedStart = "", bookerNote = "", cancelReason = "") {
+  return { booking: status, bookedBy: me.email, bookedByName: me.name, bookedAt: new Date().toISOString(), requestedStart, confirmed: false, bookerNote, cancelReason };
 }
 
 function staffingFor(appointment) {
@@ -1473,6 +1474,7 @@ function appointmentData(appointment, changes) {
     ...(merged.requestedStart ? { requestedStart: merged.requestedStart } : {}),
     ...(merged.confirmed ? { confirmed: true, confirmedBy: merged.confirmedBy, confirmedAt: merged.confirmedAt } : {}),
     ...(merged.bookerNote ? { bookerNote: merged.bookerNote } : {}),
+    ...(merged.cancelReason && merged.booking === "rebooking" ? { cancelReason: merged.cancelReason } : {}),
     ...(merged.labNote ? { labNote: merged.labNote } : {}),
     ...(merged.scanNote ? { scanNote: merged.scanNote } : {}),
   };
@@ -1482,16 +1484,23 @@ function shiftClock(time, minutes) {
   return time ? minutesToTime(toMinutes(time) + minutes) : time;
 }
 
-async function setBooking(appointment, status, requestedStart = "", bookerNote = "") {
-  await Store.bookVisit(appointment, bookingFields(status, requestedStart, bookerNote));
+async function setBooking(appointment, status, requestedStart = "", bookerNote = "", cancelReason = "") {
+  await Store.bookVisit(appointment, bookingFields(status, requestedStart, bookerNote, cancelReason));
   pingSync();
   await refresh();
 }
 
-// Cancelling a booking opens the slot again for rebooking, and lab managers are emailed.
+// Cancelling a booking opens the slot again for rebooking, and lab managers are emailed, with the reason it has to be
+// given.
 async function cancelBooking(appointment) {
+  const reason = await askReason("Cancel Booking", "Why was this booking cancelled? The lab managers see this in their email.");
+  if (reason === null) {
+    const stop = new Error("Nothing was changed.");
+    stop.calledOff = true;
+    throw stop;
+  }
   await confirmEmails("Cancel Booking", [cancellationGroup(appointment.date, appointment, "rebooking")]);
-  await setBooking(appointment, "rebooking");
+  await setBooking(appointment, "rebooking", "", "", reason);
 }
 
 // Cancelling a visit also removes its staffing, which takes it off the Confirmed Visits calendar.
@@ -1773,6 +1782,42 @@ function askToProceed(title, text, yes) {
     dialog.onclose = () => resolve(false);
     document.getElementById("email-dialog-actions").replaceChildren(go, back);
     dialog.showModal();
+  });
+}
+
+// Asks for a reason that has to be filled in. Resolves with it, or null for going back.
+function askReason(title, text) {
+  const dialog = document.getElementById("email-dialog");
+  const box = noteBox("", "For example: the participant had a scheduling conflict.");
+  box.required = true;
+  const error = el("p", "status error");
+  error.hidden = true;
+  document.getElementById("email-dialog-title").textContent = title;
+  document.getElementById("email-dialog-body").replaceChildren(el("p", "", text), labeled("Reason (required)", box),
+    el("p", "muted", "Don't include anything that identifies the participant."), error);
+  return new Promise((resolve) => {
+    const finish = (value) => {
+      resolve(value);
+      dialog.close();
+    };
+    const go = el("button", "primary", "Cancel booking");
+    go.type = "button";
+    go.addEventListener("click", () => {
+      if (!box.value.trim()) {
+        error.textContent = "Please give a reason.";
+        error.hidden = false;
+        box.focus();
+        return;
+      }
+      finish(box.value.trim());
+    });
+    const back = el("button", "secondary", "Go back");
+    back.type = "button";
+    back.addEventListener("click", () => finish(null));
+    dialog.onclose = () => resolve(null);
+    document.getElementById("email-dialog-actions").replaceChildren(go, back);
+    dialog.showModal();
+    box.focus();
   });
 }
 
@@ -3290,7 +3335,7 @@ function freshVisit(iso, appointment) {
 function openSlotTimesDialog(iso, appointment) {
   const times = visitTimesEditor(appointment);
   const body = [...visitHeading(iso, appointment), times.node];
-  if (appointment.booking === "rebooking") body.push(el("p", "notice", `A booking for this slot was cancelled${appointment.bookedByName ? ` by ${appointment.bookedByName}` : ""}. It's open to rebook.`));
+  if (appointment.booking === "rebooking") body.push(el("p", "notice", `A booking for this slot was cancelled${appointment.bookedByName ? ` by ${appointment.bookedByName}` : ""}${appointment.cancelReason ? ` (reason: ${appointment.cancelReason})` : ""}. It's open to rebook.`));
   body.push(visitAvailability(iso, appointment));
   openDialog("Open Participant Slot", body, [
     dialogButton("Save times", "primary", async () => {
