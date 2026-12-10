@@ -35,3 +35,11 @@ check("with its own subject", reminder.subject, "Study Visit: reminder that you'
 check("a short lab portion leaves a wrap-up", wrapUpPortion({ lab: { start: "09:30", end: "11:00" }, scan: { start: "11:00", end: "13:00" } }), { start: 13 * 60, end: 13 * 60 + 30 });
 check("a usual visit has no separate wrap-up", wrapUpPortion({ lab: { start: "09:00", end: "11:00" }, scan: { start: "11:00", end: "13:00" } }), null);
 check("nor does a scan-only visit", wrapUpPortion({ scan: { start: "11:00", end: "12:00" } }), null);
+
+// 2026-12-08 is a Tuesday: the 2nd of December 2026. 2026-12-29 is the last Tuesday of the month.
+const every = (repeat, extra = {}) => ({ from: "2026-12-08", repeat, ...extra });
+check("every other week counts from the week it starts", ["2026-12-08", "2026-12-15", "2026-12-22", "2027-03-30"].map((iso) => repeatsOn(every("2weeks"), iso)), [true, false, true, true]);
+check("every 3 weeks", ["2026-12-15", "2026-12-29"].map((iso) => repeatsOn(every("3weeks"), iso)), [false, true]);
+check("monthly in the 2nd week", ["2026-12-08", "2026-12-15", "2027-01-12", "2027-01-05"].map((iso) => repeatsOn(every("monthly", { monthWeek: 2 }), iso)), [true, false, true, false]);
+check("monthly in the last week", ["2026-12-29", "2026-12-22", "2027-01-26"].map((iso) => repeatsOn(every("monthly", { monthWeek: -1 }), iso)), [true, false, true]);
+check("no repeat is every week", repeatsOn({ from: "2026-12-08" }, "2026-12-15"), true);

@@ -44,7 +44,11 @@ service cloud.firestore {
     }
     function validAvailability(data) {
       return data.keys().hasAll(['ownerEmail', 'type', 'days', 'start', 'end', 'from'])
-        && data.keys().hasOnly(['ownerEmail', 'type', 'days', 'start', 'end', 'from', 'to', 'semester', 'note', 'skipDates'])
+        && data.keys().hasOnly(['ownerEmail', 'type', 'days', 'start', 'end', 'from', 'to', 'semester', 'note', 'skipDates', 'repeat', 'monthWeek'])
+        // How often a standing conflict repeats when it isn't every week (see repeatsOn in scheduling.js).
+        && (!('repeat' in data) || (data.type == 'conflict' && data.repeat in ['2weeks', '3weeks', '4weeks', 'monthly']))
+        && (('monthWeek' in data) == (data.get('repeat', '') == 'monthly'))
+        && (!('monthWeek' in data) || data.monthWeek in [1, 2, 3, 4, -1])
         // Days a weekly entry was removed for, one at a time.
         && (!('skipDates' in data) || (data.skipDates is list && data.skipDates.size() <= 200))
         && data.type in ['class', 'conflict']

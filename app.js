@@ -29,6 +29,11 @@ const miniGridEl = document.getElementById("mini-grid");
 const miniLabelEl = document.getElementById("mini-label");
 const rowsEl = document.getElementById("rows");
 const conflictRowsEl = document.getElementById("conflict-rows");
+const FREQUENCIES = [["", "Every week"], ["2weeks", "Every other week"], ["3weeks", "Every 3 weeks"], ["4weeks", "Every 4 weeks"], ["monthly", "Once a month"]];
+const MONTH_WEEKS = [[1, "1st"], [2, "2nd"], [3, "3rd"], [4, "4th"], [-1, "Last"]];
+// How often the standing conflicts on Update Your Availability repeat, shown under their days and times.
+const conflictFrequency = frequencyPicker();
+document.getElementById("conflict-frequency").append(...conflictFrequency.nodes);
 const uploadStatusEl = document.getElementById("upload-status");
 const reviewEl = document.getElementById("review");
 const saveButton = document.getElementById("save");
@@ -206,7 +211,7 @@ function blocksOn(date) {
   const dayName = DAYS[(date.getDay() + 6) % 7];
   return blocks.filter((block) =>
     block.type !== "ooo" && showsBlock(block) && block.from <= iso && (!block.to || iso <= block.to) &&
-    block.days.includes(dayName) && !(block.skipDates || []).includes(iso) && (block.type !== "class" || classesMeet(iso)));
+    block.days.includes(dayName) && !(block.skipDates || []).includes(iso) && repeatsOn(block, iso) && (block.type !== "class" || classesMeet(iso)));
 }
 
 function outOfOfficeOn(iso) {
@@ -1251,7 +1256,43 @@ function daysPicker(selectedDays) {
   return { node, read: () => [...node.querySelectorAll("input:checked")].map((box) => box.value) };
 }
 
-// `iso` is the day it was opened from on the calendar, so a weekly entry can be removed for just that day.
+// How often a standing conflict repeats (see repeatsOn), and for monthly ones which week of the month.
+function frequencyPicker() {
+  const selectOf = (choices) => {
+    const select = el("select");
+    for (const [value, text] of choices) {
+      const option = el("option", "", text);
+      option.value = String(value);
+      select.append(option);
+    }
+    return select;
+  };
+  const often = selectOf(FREQUENCIES);
+  const week = selectOf(MONTH_WEEKS);
+  const weekField = labeled("Week of the month", week);
+  const update = () => {
+    weekField.hidden = often.value !== "monthly";
+  };
+  often.addEventListener("change", update);
+  update();
+  return {
+    nodes: [labeled("How often", often), weekField],
+    // A new monthly one defaults to the week of the month its start date is in.
+    set(entry, startIso = "") {
+      often.value = entry.repeat || "";
+      week.value = String(entry.monthWeek || (startIso ? Math.min(4, Math.ceil(Number(startIso.slice(8)) / 7)) : 1));
+      update();
+    },
+    read: () => (often.value === "monthly" ? { repeat: "monthly", monthWeek: Number(week.value) } : often.value ? { repeat: often.value } : {}),
+  };
+}
+
+function describeFrequency(block) {
+  if (block.repeat === "monthly") return `the ${(MONTH_WEEKS.find(([value]) => value === block.monthWeek) || [, ""])[1].toLowerCase()} week of each month`;
+  return (FREQUENCIES.find(([value]) => value === (block.repeat || "")) || FREQUENCIES[0])[1].toLowerCase();
+}
+
+// `iso` is the day it was opened from on the calendar, so a repeating entry can be removed for just that day.
 function openEntryDialog(block, proposed, iso = "") {
   const entry = availability.find((item) => item.id === block.id) || block;
   const kindLabel = entry.type === "class" ? "Class" : "Standing Conflict";
@@ -1290,10 +1331,10 @@ function openEntryDialog(block, proposed, iso = "") {
       return message;
     }),
     dialogButton("Remove", "secondary danger", async () => {
-      // A weekly entry opened from a day on the calendar can be removed for just that day, or every week.
-      const which = iso ? await askChoice("Remove", `Remove ${entry.type === "class" ? "this class" : "this standing conflict"} just on ${formatIsoWithDay(iso)}, or every week?`, [
+      // A repeating entry opened from a day on the calendar can be removed for just that day, or every time.
+      const which = iso ? await askChoice("Remove", `Remove ${entry.type === "class" ? "this class" : "this standing conflict"} just on ${formatIsoWithDay(iso)}, or every time?`, [
         ["day", `Just ${formatIsoWithDay(iso)}`],
-        ["all", "Every week (the whole entry)"],
+        ["all", "Every time (the whole entry)"],
       ]) : "all";
       if (!which) {
         const stop = new Error("Nothing was removed.");
@@ -1324,9 +1365,9 @@ function openNewConflictDialog(iso, start, end) {
   const repeat = el("select");
   const options = [
     ["once", "Doesn't repeat (one time only)"],
-    ["until", "Every week until a date"],
-    ...(semester ? [["semester", `Every week until the last day of ${semester.name} classes (${formatIso(semester.classesEnd)})`]] : []),
-    ["forever", "Every week with no end date"],
+    ["until", "Until a date"],
+    ...(semester ? [["semester", `Until the last day of ${semester.name} classes (${formatIso(semester.classesEnd)})`]] : []),
+    ["forever", "With no end date"],
   ];
   for (const [value, text] of options) {
     const option = el("option", "", text);
@@ -1345,17 +1386,22 @@ function openNewConflictDialog(iso, start, end) {
   const dateField = labeled("Date", dateInput);
   const untilField = labeled("Repeat until", untilInput);
   const help = el("p", "muted");
+  const frequency = frequencyPicker();
+  frequency.set({}, iso);
+  const frequencyField = el("div");
+  frequencyField.append(...frequency.nodes);
 
   const update = () => {
     const once = repeat.value === "once";
     daysField.hidden = once;
+    frequencyField.hidden = once;
     untilField.hidden = repeat.value !== "until";
     dateField.firstChild.textContent = once ? "Date" : "Starts";
     help.textContent = once
       ? ownTimeOffNeedsReview()
         ? "A one-time time is sent as a time off request, so a reviewer approves it before it counts."
         : "A one-time time is saved as time off."
-      : "This repeats every week on the days you choose and is saved straight away.";
+      : "This repeats on the days you choose, as often as you choose, and is saved straight away.";
   };
   // The label's text is its first child, so it can change between "Date" and "Starts".
   dateField.replaceChildren(el("span", "", "Date"), dateInput);
@@ -1364,6 +1410,7 @@ function openNewConflictDialog(iso, start, end) {
 
   openDialog("Add a Time You Can't Be in the Lab", [
     labeled("Repeats", repeat),
+    frequencyField,
     daysField,
     times.node,
     dateField,
@@ -1383,6 +1430,7 @@ function openNewConflictDialog(iso, start, end) {
       }
       const row = { days: days.read(), ...times.read() };
       checkRows([row]);
+      const often = frequency.read();
       let to = "";
       if (repeat.value === "until") {
         to = untilInput.value;
@@ -1391,7 +1439,7 @@ function openNewConflictDialog(iso, start, end) {
         to = semester.classesEnd;
       }
       if (to && to < from) throw new Error("It has to stop repeating on or after the day it starts.");
-      await Store.applyClassPlan({ creates: conflictDocs(me.email, { from, to, rows: [row], note }) });
+      await Store.applyClassPlan({ creates: conflictDocs(me.email, { from, to, rows: [row], note, often }) });
       await refresh();
       return "Saved.";
     }),
@@ -3149,7 +3197,7 @@ function personBusyOn(email, iso) {
   const dayName = DAYS[(date.getDay() + 6) % 7];
   return blocks.filter((block) => block.ownerEmail === email && block.from <= iso && (!block.to || iso <= block.to) && (block.type === "ooo"
     ? Boolean(block.start)
-    : block.days.includes(dayName) && !(block.skipDates || []).includes(iso) && (block.type !== "class" || classesMeet(iso))));
+    : block.days.includes(dayName) && !(block.skipDates || []).includes(iso) && repeatsOn(block, iso) && (block.type !== "class" || classesMeet(iso))));
 }
 
 function withPersonAllDay(cell, iso) {
@@ -4220,7 +4268,7 @@ function readConflictForm() {
   if (to && to < from) throw new Error("The end date must be on or after the start date.");
   const note = document.getElementById("conflict-note").value.trim();
   if (!note) throw new Error("Please add Notes/Reason.");
-  return { from, to, rows, note };
+  return { from, to, rows, note, often: conflictFrequency.read() };
 }
 
 function readTimeOffForm() {
@@ -4258,11 +4306,12 @@ function planClassChange(existing, ownerEmail, { semester, from, to, rows }) {
   return plan;
 }
 
-function conflictDocs(ownerEmail, { from, to, rows, note }) {
+function conflictDocs(ownerEmail, { from, to, rows, note, often = {} }) {
   return rows.map((row) => ({
     ownerEmail,
     type: "conflict",
     ...row,
+    ...often,
     from,
     ...(to ? { to } : {}),
     ...(note ? { note } : {}),
@@ -4315,7 +4364,8 @@ function describeEntry(block) {
   const dates = block.to ? `${formatIso(block.from)} – ${formatIso(block.to)}` : `from ${formatIso(block.from)}, no end date`;
   const label = block.type === "class" ? "Unavailable for class" : `Unavailable, standing conflict${block.note ? ` (${block.note})` : ""}`;
   const skipped = (block.skipDates || []).length ? `, except ${block.skipDates.map(formatIso).join(", ")}` : "";
-  return `${label}: ${block.days.join(", ")}, ${formatTime(block.start)} – ${formatTime(block.end)}, ${dates}${skipped}`;
+  const often = block.type === "conflict" && block.repeat ? `, ${describeFrequency(block)}` : "";
+  return `${label}: ${block.days.join(", ")}${often}, ${formatTime(block.start)} – ${formatTime(block.end)}, ${dates}${skipped}`;
 }
 
 function describeTimeOff(request) {
@@ -4347,6 +4397,7 @@ function startEditing(collection, entry) {
     document.getElementById("conflict-from").value = entry.from;
     document.getElementById("conflict-to").value = entry.to || "";
     document.getElementById("conflict-note").value = entry.note || "";
+    conflictFrequency.set(entry);
   } else {
     showTab("class");
     setRows(rowsEl, [entry]);
@@ -5286,6 +5337,7 @@ function resetForm() {
   for (const id of ["conflict-from", "conflict-to", "conflict-note", "ooo-from", "ooo-to", "ooo-note", "ooo-start", "ooo-end"]) {
     document.getElementById(id).value = "";
   }
+  conflictFrequency.set({});
   if (activeTab === "conflict") addRow(conflictRowsEl);
   updateSaveVisibility();
 }

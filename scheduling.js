@@ -489,9 +489,27 @@ function classesMeetOn(iso, semesters, events) {
   return inSemester && !academicDayOff(iso, events);
 }
 
+// How often a standing conflict repeats: every week (no `repeat`), every 2–4 weeks counted from the week it starts,
+// or monthly in one week of the month (`monthWeek` 1–4, or -1 for the last), such as the 2nd Tuesday.
+const REPEAT_WEEKS = { "2weeks": 2, "3weeks": 3, "4weeks": 4 };
+
+function repeatsOn(block, iso) {
+  const [y, month, day] = iso.split("-").map(Number);
+  if (block.repeat === "monthly") {
+    return block.monthWeek === -1 ? day + 7 > new Date(y, month, 0).getDate() : Math.ceil(day / 7) === block.monthWeek;
+  }
+  const every = REPEAT_WEEKS[block.repeat];
+  if (!every) return true;
+  const mondayOf = (date) => {
+    const [yy, mm, dd] = date.split("-").map(Number);
+    return Date.UTC(yy, mm - 1, dd) - ((isoWeekday(date) + 6) % 7) * 86400000;
+  };
+  return Math.round((mondayOf(iso) - mondayOf(block.from)) / (7 * 86400000)) % every === 0;
+}
+
 function blockOverlaps(block, email, iso, startMinutes, endMinutes, data) {
   return block.ownerEmail === email && block.from <= iso && (!block.to || iso <= block.to) && block.days.includes(WEEKDAY_NAMES[isoWeekday(iso)]) &&
-    !(block.skipDates || []).includes(iso) && (block.type !== "class" || classesMeetOn(iso, data.semesters, data.events)) &&
+    !(block.skipDates || []).includes(iso) && repeatsOn(block, iso) && (block.type !== "class" || classesMeetOn(iso, data.semesters, data.events)) &&
     timeToMinutes(block.start) < endMinutes && startMinutes < timeToMinutes(block.end);
 }
 

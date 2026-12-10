@@ -1551,8 +1551,9 @@ function buildConfirmedEvents(rules, data, appointments, holidays, staffing, tod
   for (const doc of wanted.values()) {
     const visits = visitsOn(rules, doc.date, appointments, holidays);
     const index = visits.findIndex((appointment) => rules.visitKey(appointment) === doc.visitKey);
-    // A cancelled visit isn't listed, so its events are removed.
-    if (index === -1) continue;
+    // A cancelled visit isn't listed, so its events are removed, as are a cancelled booking's (its staffing is kept
+    // for when it's rebooked).
+    if (index === -1 || visits[index].booking === "rebooking") continue;
     const appointment = visits[index];
     // Kept short: the title is "Study Visit (names)" for the lab staff or "DNI Res (names)" for the scan staff,
     // each person once, and the description is who does what, without times (the event's own times say when).

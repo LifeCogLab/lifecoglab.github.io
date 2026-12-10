@@ -9,6 +9,10 @@ const dniRes = (scan, staffed) => {
 check("a separate wanding/taping person is the Third scanner", dniRes({}, { lead: "a@x", support: "b@x", wanding: "c@x" }).description.split("\n"), ["Lead scanner: Ann", "Second scanner: Ben", "Third scanner: Cat"]);
 check("a scanner who also wands isn't listed twice", dniRes({}, { lead: "a@x", support: "b@x", wanding: "a@x" }).title, "DNI Res (Ann, Ben)");
 check("wanding needed but nobody doing it", dniRes({}, { lead: "a@x", support: "b@x" }).description.split("\n").pop(), "Third scanner needed for female participant");
+const rebooking = { ...confirmed({}), booking: "rebooking", confirmed: false };
+const staffedDoc = { date: rebooking.date, visitKey: rules.visitKey(rebooking), scan: { lead: "a@x" }, lab: { dryLab: "b@x" } };
+check("a cancelled booking comes off LCL Confirmed Visits, staffed or not",
+  buildConfirmedEvents(rules, data, [rebooking], [], [staffedDoc], new Date(2026, 10, 21)).length, 0);
 
 const today = new Date(2026, 10, 21, 9, 0);
 const slots = [
