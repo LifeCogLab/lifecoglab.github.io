@@ -1796,8 +1796,10 @@ function askReason(title, text) {
   document.getElementById("email-dialog-body").replaceChildren(el("p", "", text), labeled("Reason (required)", box),
     el("p", "muted", "Don't include anything that identifies the participant."), error);
   return new Promise((resolve) => {
+    // Resolved once the close event has fired, since the email pop-up that follows reuses this dialog and would
+    // otherwise catch that event as its own "go back".
     const finish = (value) => {
-      resolve(value);
+      dialog.onclose = () => resolve(value);
       dialog.close();
     };
     const go = el("button", "primary", "Cancel booking");
