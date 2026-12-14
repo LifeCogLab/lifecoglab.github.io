@@ -1896,20 +1896,72 @@ function askChoice(title, text, choices) {
   });
 }
 
-// Each role in the staffing window: its emoji, who can do it, and which count it shows (see staffingCounts).
+// Each role in the staffing window: its emoji and name.
 const STAFF_ROLES = {
-  dryLab: { emoji: "📝", label: "Dry Lab", count: "lab" },
-  phlebotomy: { emoji: "🩸", label: "Phlebotomy", count: "phlebotomy" },
-  wetLab: { emoji: "🧪", label: "Wet Lab", count: "lab" },
-  lead: { emoji: "🧠", label: "Lead scanner", count: "scan" },
-  support: { emoji: "🧠", label: "Second scanner", count: "scan" },
-  wanding: { emoji: "🧲", label: "Wanding/Taping", count: "scan" },
-  managers: { emoji: "👩‍💻", label: "Lab manager", count: "managers" },
+  dryLab: { emoji: "📝", label: "Dry Lab" },
+  phlebotomy: { emoji: "🩸", label: "Phlebotomy" },
+  wetLab: { emoji: "🧪", label: "Wet Lab" },
+  lead: { emoji: "🧠", label: "Lead scanner" },
+  support: { emoji: "🧠", label: "Second scanner" },
+  wanding: { emoji: "🧲", label: "Wanding/Taping" },
+  managers: { emoji: "👩‍💻", label: "Lab manager" },
 };
-const COUNT_WORDS = { lab: ["lab visit", "lab visits"], phlebotomy: ["phlebotomy", "phlebotomies"], scan: ["scan", "scans"], managers: ["visit as lab manager", "visits as lab manager"] };
 
-function countText(kind, count) {
-  return `${count} ${COUNT_WORDS[kind][count === 1 ? 0 : 1]} in the past 4 weeks`;
+// How many other visits someone is staffed on in this visit's week, in any role (see staffingCounts).
+function countText(count) {
+  return `${count} other ${count === 1 ? "visit" : "visits"} this week`;
+}
+
+// Every visit in the week (Monday to Sunday) of the one being staffed, with who's on each, and how many visits each
+// person has that week. The visit being staffed shows what's picked so far. Opens over the staffing window.
+function openWeekStaffingDialog(iso, key, draft) {
+  const { from, to } = weekOf(iso);
+  const picked = { ...draft, scan: draft.scan && { ...draft.scan, wanding: draft.wandingRequired ? draft.scan.wanding : null } };
+  const docFor = (appointment) => (visitKey(appointment) === key ? picked : staffingFor(appointment));
+  const nodes = [];
+  const weekDocs = [];
+  for (let day = from; day <= to; day = shiftIso(day, 1)) {
+    const visits = visitsOn(day);
+    const weekend = [0, 6].includes(isoWeekday(day));
+    if (!visits.length && weekend) continue;
+    const section = el("div", "week-day");
+    section.append(el("h3", "", formatIsoWithDay(day)));
+    if (!visits.length) section.append(el("p", "muted", "No visits."));
+    visits.forEach((appointment, index) => {
+      const doc = docFor(appointment);
+      const mine = visitKey(appointment) === key;
+      if (doc) weekDocs.push({ ...doc, date: day, visitKey: visitKey(appointment) });
+      const item = el("div", `week-visit${mine ? " current" : ""}`);
+      const status = { open: "Open", booked: "Booked", confirmed: "Confirmed" }[visitStatus(appointment)];
+      item.append(el("strong", "", `${visits.length > 1 ? `Visit ${index + 1}: ` : ""}${visitTimesText(appointment)}${visitPartsLabel(appointment) ? ` · ${visitPartsLabel(appointment)}` : ""}`),
+        el("span", "muted", ` · ${appointment.booking === "rebooking" ? "Booking cancelled" : status}${mine ? " · this visit, as picked so far" : ""}`));
+      const lab = (doc && doc.lab) || {};
+      const scan = (doc && doc.scan) || {};
+      const lines = [
+        ["dryLab", lab.dryLab], ["phlebotomy", lab.mobilePhlebotomy ? "Mobile phlebotomy" : lab.phlebotomy], ["wetLab", lab.wetLab],
+        ["lead", scan.lead], ["support", scan.support], ["wanding", scan.wanding],
+        ["managers", ((doc && doc.managers) || []).filter(Boolean).map(nameFor).join(", ")],
+      ].filter(([, who]) => who).map(([role, who]) => `${STAFF_ROLES[role].emoji} ${STAFF_ROLES[role].label}: ${role === "managers" || who === "Mobile phlebotomy" ? who : nameFor(who)}`);
+      item.append(el("div", lines.length ? "week-roles" : "week-roles muted", lines.join(" · ") || "Not staffed yet."));
+      section.append(item);
+    });
+    nodes.push(section);
+  }
+  const totals = [...staffingCounts(weekDocs, iso, "").total].sort((a, b) => b[1] - a[1] || nameFor(a[0]).localeCompare(nameFor(b[0])));
+  const summary = el("div", "week-day");
+  summary.append(el("h3", "", "Visits Each Person Is Staffed On This Week"));
+  summary.append(el("p", totals.length ? "" : "muted", totals.map(([email, count]) => `${nameFor(email)}: ${count}`).join(" · ") || "Nobody is staffed this week yet."));
+  nodes.push(summary);
+
+  const dialog = document.getElementById("email-dialog");
+  document.getElementById("email-dialog-title").textContent = `Staffing for the Week of ${formatIso(from)}`;
+  document.getElementById("email-dialog-body").replaceChildren(...nodes);
+  const back = el("button", "primary", "Back to staffing");
+  back.type = "button";
+  back.addEventListener("click", () => dialog.close());
+  dialog.onclose = null;
+  document.getElementById("email-dialog-actions").replaceChildren(back);
+  dialog.showModal();
 }
 
 // Everyone with the training for a role can be picked, free or not. People with a conflict are shown in red with what
@@ -2079,7 +2131,7 @@ function openStaffingDialog(iso, appointment) {
   // A drop-down for one role (or, for lab managers, several people). Each person shows their count for this kind of
   // role; a conflict is shown in red underneath, and choosing someone with one asks first.
   const picker = (role, chosen, choose) => {
-    const { emoji, label, count } = STAFF_ROLES[role];
+    const { emoji, label } = STAFF_ROLES[role];
     const multiple = role === "managers";
     const picked = multiple ? chosen : [chosen].filter(Boolean);
     const [from, to] = timesFor(role);
@@ -2117,7 +2169,7 @@ function openStaffingDialog(iso, appointment) {
         const line = el("div", "staff-pick-line");
         line.append(
           el("span", "staff-pick-name", `${multiple ? (selected ? "☑ " : "☐ ") : (selected ? "✓ " : "")}${person.name}${role === "phlebotomy" ? levelTag(person) : ""}${isSuggested(person) ? " ⭐" : ""}`),
-          el("span", "staff-pick-count", countText(count, countOf(counts, count, person.email))),
+          el("span", "staff-pick-count", countText(countOf(counts, "total", person.email))),
         );
         option.append(line);
         if (isSuggested(person)) option.append(el("div", "staff-pick-note", multiple && suggested.managers.length > 1 ? "Suggested for staffing (handing off)" : "Suggested for staffing"));
@@ -2152,10 +2204,15 @@ function openStaffingDialog(iso, appointment) {
     return node;
   };
 
+  const weekButton = el("button", "link-button", "View rest of week's staffing");
+  weekButton.type = "button";
+  weekButton.addEventListener("click", () => openWeekStaffingDialog(iso, key, draft));
+
   const render = () => {
     const body = [
       el("p", "muted", `${formatIsoWithDay(iso)} · Visit ${visitTimesText(appointment)} · ${partsText(appointment)}${visitPartsLabel(appointment) ? ` · ${visitPartsLabel(appointment)}` : ""}`),
       el("p", "muted", "⭐ is the suggested person for each role. Anyone trained for a role can be chosen; ⚠️ and red indicate a schedule conflict."),
+      weekButton,
       teamSchedules(),
     ];
     if (draft.lab) {

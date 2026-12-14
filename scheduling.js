@@ -643,20 +643,27 @@ function staffedEmails(assignment) {
   return [lab.dryLab, lab.phlebotomy, lab.wetLab, scan.lead, scan.support, scan.wanding, ...(assignment.managers || [])].filter(Boolean);
 }
 
-// How many visits each person has staffed in the 4 weeks up to a visit's date, other than that visit, so suggestions
-// rotate people fairly. Each kind of role has its own count, and a visit counts once per kind: Dry Lab and Wet Lab
-// share "lab", phlebotomy is its own, and any scan role (lead, second scanner or wanding/taping, or more than one of
-// those) counts once as "scan". Lab managers have "managers".
-const COUNT_KINDS = ["lab", "phlebotomy", "scan", "managers"];
+// How many visits each person is staffed on in a visit's week (Monday to Sunday, before or after it), other than that
+// visit, so suggestions spread the week's work fairly. Each kind of role has its own count, and a visit counts once
+// per kind: Dry Lab and Wet Lab share "lab", phlebotomy is its own, and any scan role (lead, second scanner or
+// wanding/taping, or more than one of those) counts once as "scan". Lab managers have "managers", and "total" counts
+// each visit once whatever someone does on it.
+const COUNT_KINDS = ["lab", "phlebotomy", "scan", "managers", "total"];
+
+function weekOf(iso) {
+  const monday = shiftIsoDays(iso, -((isoWeekday(iso) + 6) % 7));
+  return { from: monday, to: shiftIsoDays(monday, 6) };
+}
 
 function staffingCounts(staffing, iso, exceptKey) {
-  const from = shiftIsoDays(iso, -28);
+  const { from, to } = weekOf(iso);
   const counts = Object.fromEntries(COUNT_KINDS.map((kind) => [kind, new Map()]));
   const add = (kind, emails) => {
     for (const email of new Set(emails.filter(Boolean))) counts[kind].set(email, (counts[kind].get(email) || 0) + 1);
   };
   for (const doc of staffing) {
-    if (doc.visitKey === exceptKey || doc.date < from || doc.date > iso) continue;
+    if (doc.visitKey === exceptKey || doc.date < from || doc.date > to) continue;
+    add("total", staffedEmails(doc));
     const lab = doc.lab || {};
     const scan = doc.scan || {};
     add("lab", [lab.dryLab, lab.wetLab]);

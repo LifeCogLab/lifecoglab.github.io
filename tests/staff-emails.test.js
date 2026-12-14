@@ -43,3 +43,15 @@ check("every 3 weeks", ["2026-12-15", "2026-12-29"].map((iso) => repeatsOn(every
 check("monthly in the 2nd week", ["2026-12-08", "2026-12-15", "2027-01-12", "2027-01-05"].map((iso) => repeatsOn(every("monthly", { monthWeek: 2 }), iso)), [true, false, true, false]);
 check("monthly in the last week", ["2026-12-29", "2026-12-22", "2027-01-26"].map((iso) => repeatsOn(every("monthly", { monthWeek: -1 }), iso)), [true, false, true]);
 check("no repeat is every week", repeatsOn({ from: "2026-12-08" }, "2026-12-15"), true);
+
+// The week of Wednesday 2026-12-16 runs Monday 2026-12-14 to Sunday 2026-12-20.
+const weekDocs = [
+  { date: "2026-12-14", visitKey: "a", lab: { dryLab: "ann", wetLab: "ann" }, managers: ["ann"] },
+  { date: "2026-12-18", visitKey: "b", scan: { lead: "ann", support: "ben" } },
+  { date: "2026-12-16", visitKey: "this", lab: { dryLab: "ann" } },
+  { date: "2026-12-21", visitKey: "c", lab: { dryLab: "ann" } },
+  { date: "2026-12-11", visitKey: "d", lab: { dryLab: "ben" } },
+];
+const weekCounts = staffingCounts(weekDocs, "2026-12-16", "this");
+check("the week's total counts each other visit once, after the visit too", [countOf(weekCounts, "total", "ann"), countOf(weekCounts, "total", "ben")], [2, 1]);
+check("and per kind for suggestions", [countOf(weekCounts, "lab", "ann"), countOf(weekCounts, "scan", "ann"), countOf(weekCounts, "managers", "ann")], [1, 1, 1]);

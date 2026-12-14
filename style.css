@@ -903,6 +903,14 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--accent); }
 /* Staffing dialog */
 .staff-section { margin: 14px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
 .staff-section h3 { margin: 0 0 8px; font-size: 14px; }
+
+/* The week's staffing, opened from the staffing window. */
+.week-day { margin: 12px 0 0; padding-top: 8px; border-top: 1px solid var(--line); }
+.week-day h3 { margin: 0 0 6px; font-size: 14px; }
+.week-day p { margin: 0; font-size: 13px; }
+.week-visit { margin: 0 0 6px; padding: 6px 10px; border: 1px solid var(--line); border-radius: var(--radius-small); font-size: 13px; }
+.week-visit.current { border-color: var(--accent); }
+.week-roles { margin-top: 2px; }
 .staff-options { display: grid; gap: 6px; margin-bottom: 8px; }
 .staff-option { padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-small); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .staff-option:hover { border-color: var(--accent); }
